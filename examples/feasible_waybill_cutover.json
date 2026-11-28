@@ -1,0 +1,55 @@
+{
+  "title": "waybill-status-cutover（必须换序：双跑→迁移3→下线旧版）",
+  "init_sql": "CREATE TABLE waybills (id INTEGER PRIMARY KEY, wb_no TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'CREATED', created_at TEXT NOT NULL); INSERT INTO waybills (wb_no, status, created_at) VALUES ('WB20261128001', 'CREATED', '2026-11-28 09:00:00'), ('WB20261128002', 'SIGNED', '2026-11-28 10:30:00');",
+  "migrations": [
+    "ALTER TABLE waybills ADD COLUMN status_code INTEGER",
+    "UPDATE waybills SET status_code = CASE status WHEN 'CREATED' THEN 10 WHEN 'SIGNED' THEN 90 ELSE 0 END",
+    "CREATE UNIQUE INDEX uk_waybills_status_code ON waybills(status_code)",
+    "ALTER TABLE waybills DROP COLUMN status"
+  ],
+  "probes": [
+    {
+      "name": "old_list_waybills",
+      "version": "old",
+      "statements": [
+        "SELECT wb_no, status FROM waybills ORDER BY wb_no"
+      ],
+      "expected_rows": [
+        {"wb_no": "WB20261128001", "status": "CREATED"},
+        {"wb_no": "WB20261128002", "status": "SIGNED"}
+      ]
+    },
+    {
+      "name": "new_list_waybills",
+      "version": "new",
+      "statements": [
+        "SELECT wb_no, status_code FROM waybills ORDER BY wb_no"
+      ],
+      "expected_rows": [
+        {"wb_no": "WB20261128001", "status_code": 10},
+        {"wb_no": "WB20261128002", "status_code": 90}
+      ]
+    },
+    {
+      "name": "new_write_then_read_isolation",
+      "version": "new",
+      "statements": [
+        "INSERT INTO waybills (wb_no, status_code, created_at) VALUES ('WB_TMP_ISOLATION', 99, '2026-11-28 11:00:00')",
+        "SELECT wb_no, status_code FROM waybills WHERE wb_no LIKE 'WB_TMP_%'"
+      ],
+      "expected_rows": [
+        {"wb_no": "WB_TMP_ISOLATION", "status_code": 99}
+      ]
+    },
+    {
+      "name": "new_readonly_same_snapshot",
+      "version": "new",
+      "statements": [
+        "SELECT COUNT(*) AS cnt FROM waybills"
+      ],
+      "expected_rows": [
+        {"cnt": 2}
+      ]
+    }
+  ]
+}

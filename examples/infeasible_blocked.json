@@ -1,0 +1,28 @@
+{
+  "title": "infeasible-demo（任何顺序都阻塞：新版探针要求的数据没有任何迁移产出）",
+  "init_sql": "CREATE TABLE waybills (id INTEGER PRIMARY KEY, wb_no TEXT NOT NULL, status TEXT NOT NULL); INSERT INTO waybills (wb_no, status) VALUES ('WB001', 'CREATED'), ('WB002', 'SIGNED');",
+  "migrations": [
+    "ALTER TABLE waybills ADD COLUMN status_code INTEGER",
+    "ALTER TABLE waybills DROP COLUMN status"
+  ],
+  "probes": [
+    {
+      "name": "old_needs_status_column",
+      "version": "old",
+      "statements": ["SELECT wb_no, status FROM waybills ORDER BY wb_no"],
+      "expected_rows": [
+        {"wb_no": "WB001", "status": "CREATED"},
+        {"wb_no": "WB002", "status": "SIGNED"}
+      ]
+    },
+    {
+      "name": "new_needs_populated_status_code",
+      "version": "new",
+      "statements": ["SELECT wb_no, status_code FROM waybills ORDER BY wb_no"],
+      "expected_rows": [
+        {"wb_no": "WB001", "status_code": 10},
+        {"wb_no": "WB002", "status_code": 90}
+      ]
+    }
+  ]
+}
