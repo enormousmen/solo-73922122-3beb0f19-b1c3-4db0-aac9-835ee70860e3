@@ -1,0 +1,46 @@
+{
+  "title": "waybill-rollback（新版故障切回旧版，保住上线后已提交变更）",
+  "init_sql": "CREATE TABLE waybills (id INTEGER PRIMARY KEY, wb_no TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'CREATED', note TEXT, created_at TEXT NOT NULL); INSERT INTO waybills (wb_no, status, note, created_at) VALUES ('WB20261128001', 'CREATED', '客户要求自提', '2026-11-28 09:00:00'), ('WB20261128002', 'SIGNED', '已签收', '2026-11-28 10:30:00'), ('WB20261128003', 'CREATED', '改派过一次', '2026-11-28 11:10:00');",
+  "transactions": [
+    {
+      "tx_id": "tx-001-create",
+      "kind": "create",
+      "wb_no": "WB20261128004",
+      "status_code": 10,
+      "note": "电话确认周六送达",
+      "created_at": "2026-11-28 13:00:00",
+      "commit": true
+    },
+    {
+      "tx_id": "tx-002-create-rolled-back",
+      "kind": "create",
+      "wb_no": "WB20261128005",
+      "status_code": 10,
+      "note": "这笔后来回滚了，不应进入存量",
+      "created_at": "2026-11-28 13:05:00",
+      "commit": false
+    },
+    {
+      "tx_id": "tx-003-update-status",
+      "kind": "update_status",
+      "wb_no": "WB20261128001",
+      "status_code": 90,
+      "commit": true
+    },
+    {
+      "tx_id": "tx-004-cancel",
+      "kind": "cancel",
+      "wb_no": "WB20261128003",
+      "commit": true
+    },
+    {
+      "tx_id": "tx-005-reopen",
+      "kind": "create",
+      "wb_no": "WB20261128003",
+      "status_code": 10,
+      "note": "撤单后重开：备注应为空",
+      "created_at": "2026-11-28 14:00:00",
+      "commit": true
+    }
+  ]
+}

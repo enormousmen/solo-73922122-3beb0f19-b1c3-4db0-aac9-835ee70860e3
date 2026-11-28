@@ -1,0 +1,21 @@
+{
+  "title": "rollback-blocked（存量里仍有 10/90 之外的状态码，不提供回退文件）",
+  "init_sql": "CREATE TABLE waybills (id INTEGER PRIMARY KEY, wb_no TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'CREATED', note TEXT, created_at TEXT NOT NULL); INSERT INTO waybills (wb_no, status, note, created_at) VALUES ('WB20261128001', 'CREATED', '正常单', '2026-11-28 09:00:00');",
+  "transactions": [
+    {
+      "tx_id": "tx-001-create",
+      "kind": "create",
+      "wb_no": "WB20261128002",
+      "status_code": 10,
+      "created_at": "2026-11-28 13:00:00",
+      "commit": true
+    },
+    {
+      "tx_id": "tx-002-unknown-status",
+      "kind": "update_status",
+      "wb_no": "WB20261128002",
+      "status_code": 20,
+      "commit": true
+    }
+  ]
+}

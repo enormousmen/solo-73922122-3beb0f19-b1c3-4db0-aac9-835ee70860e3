@@ -4,6 +4,9 @@
 枚举所有可能的上线动作顺序，在**每个检查点实跑当时所有在线版本的探针**，
 只有全部探针结果匹配预期才算通过；输出可上线顺序，或给出每个候选的具体阻塞步骤与原因。
 
+另提供**回退 API**：新版运单服务出故障时，按顺序实跑停写前的新版开单/改状态/撤单事务
+（每笔可提交或回滚），以已提交存量生成旧版可直接查询的 SQLite 回退库。
+
 ## 1. 接口
 
 ### `POST /api/v1/rehearse`
@@ -34,6 +37,57 @@
 
 响应（节选）：`feasible`、`selected_order`、`winner.checkpoints`（含每条探针的期望/实际行）、
 `blockers`（每个失败候选的 `blocked_at` 与 `block_reason`）。
+
+### `POST /api/v1/rollback`
+
+新版运单服务出故障、要切回旧版时使用。请求体：
+
+| 字段 | 说明 |
+| --- | --- |
+| `init_sql` | 旧库初始化 SQL，必须建出 `waybills` 表；沿用样例结构，`note` 为可空客服备注 |
+| `transactions` | 按执行顺序排列的新版事务；每笔 `commit`（默认 `true`）决定提交或回滚 |
+
+每笔事务支持两种写法（二选一）：
+
+| 写法 | 字段 |
+| --- | --- |
+| 结构化 | `kind`: `create` / `update_status` / `cancel`，加 `wb_no`、`status_code`、`note`、`created_at` |
+| 原始 SQL | `sql`: 一条或多条 SQL 字符串；同属这一笔事务，一起提交或一起回滚 |
+
+语义：
+
+- 新版用**整数状态码**，撤单即**删行**；`wb_no` 在库内唯一（旧库没有唯一约束时自动补唯一索引）。
+- 每笔事务在 SQLite 上单独 `BEGIN` 后实跑：`commit=false` 则 `ROLLBACK`，该笔不进入存量；
+  `commit=true` 但执行失败（如单号重复、撤单不存在）返回 HTTP 400，不会静默跳过。
+- 回退库只取**停写时已提交**的行：状态码 `10 → CREATED`、`90 → SIGNED`；
+  仍存续的旧单保留原 `note`；撤单后重开同一单号是新行，`note` 为空。
+- 若存量里还有 `10/90` 之外的状态码：**不生成回退文件**，`ok=false`，
+  `unmapped_statuses` 列出全部 `wb_no` 与 `status_code`（原始状态文本时用 `status`）。
+- 成功时 `db_base64` 是可直接用旧版 SQL 查询的 SQLite 文件（base64），
+  `waybills` 字段同时给出回退库内容预览，`transaction_results` 逐笔说明提交/回滚结果。
+
+下载文件：`POST /api/v1/rollback?download=true`，成功时直接返回
+`application/vnd.sqlite3` 附件 `waybills_rollback.sqlite`；
+无法生成回退库时仍返回 JSON（`ok=false`）。
+
+```bash
+# 生成回退库并落到本地，随后直接用 sqlite3 / 旧版 SQL 查询
+curl -sS -X POST http://localhost:8000/api/v1/rollback?download=true \
+  -H 'Content-Type: application/json' \
+  --data-binary @examples/rollback_waybill.json \
+  -o waybills_rollback.sqlite
+sqlite3 waybills_rollback.sqlite \
+  'SELECT wb_no, status, note FROM waybills ORDER BY wb_no;'
+
+# 只看 JSON（含 db_base64 与每笔事务结果）
+curl -sS -X POST http://localhost:8000/api/v1/rollback \
+  -H 'Content-Type: application/json' \
+  --data-binary @examples/rollback_waybill.json | python3 -m json.tool
+```
+
+`examples/rollback_waybill.json` 覆盖：开单提交、开单回滚（不入库）、改状态、
+撤单、撤单后重开同号（备注为空），以及存续旧单备注保留。
+`examples/rollback_blocked.json` 演示存量里存在状态码 `20` 时不产出文件、只列单号与状态码。
 
 ### `GET /healthz`
 
@@ -98,4 +152,6 @@ python -m pytest tests/ -q
 ```
 
 覆盖：语句拆分/白名单/回滚验证、候选枚举约束、可上线与全阻塞场景、
-初始检查点失败、预期不符、探针写隔离、多语句/PRAGMA/坏 SQL 的 400、HTTP 全链路。
+初始检查点失败、预期不符、探针写隔离、多语句/PRAGMA/坏 SQL 的 400、HTTP 全链路；
+回退 API 覆盖事务提交/回滚、撤单重开清备注、10/90 还原、未知状态码不产出文件、
+回退库单号唯一与旧版 SQL 可查询、下载与 400 分支。
